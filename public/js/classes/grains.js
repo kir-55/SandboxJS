@@ -218,11 +218,11 @@ class FlamableGrain extends Grain {
 
 class Coal extends FlamableGrain {
 	chanceToDie = 0.05;
-	constructor (gravity = 0, name = "Coal", chanceToDie = 0.1, flames = 80){
+	constructor (gravity = 0, name = "Coal", chanceToDie = 0.1, flames = 80, chanceToLeaveAsh = 0.002){
 		super(gravity, 0, 6, 0, name);
 		this.chanceToDie = chanceToDie;
 		this.flames = flames;
-
+		this.chanceToLeaveAsh = chanceToLeaveAsh; // small chance to leave ash behind
 	}
 
 	applyPhisics(surrounding){
@@ -258,7 +258,12 @@ class Coal extends FlamableGrain {
 										}
 									}
 								}
-								result[1][1] = 0; // Burn this grain
+								// small chance to leave ash behind instead of vanishing
+								if (getRandom(0, 100) < this.chanceToLeaveAsh * 100) {
+									result[1][1] = normal_ash.getGrainInt();
+								} else {
+									result[1][1] = 0; // Burn this grain
+								}
 								return result;
 							}
 						}
@@ -274,8 +279,8 @@ class Coal extends FlamableGrain {
 
 
 class PowderCoal extends Coal {
-	constructor (name="Powder Coal", chanceToDie = 0.1, flames = 20){
-		super(1, name, chanceToDie, flames);
+	constructor (name="Powder Coal", chanceToDie = 0.1, flames = 20, chanceToLeaveAsh = 0.002){
+		super(1, name, chanceToDie, flames, chanceToLeaveAsh);
 	}
 }
 
