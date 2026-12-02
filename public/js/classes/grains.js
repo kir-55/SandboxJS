@@ -626,7 +626,8 @@ class Liquid extends Grain {
 class LiquidAffectable extends Grain {
 	wetGrain;
 	dryGrain;
-	isWet = false; // Whether this grain is wet
+	isWet = false;
+	steamOutput; // grain placed when drying — defaults to WaterVapor
 	constructor(
 		graity,
 		surroundingFormat,
@@ -639,6 +640,7 @@ class LiquidAffectable extends Grain {
 		isWet = false,
 		chanceToDry = 0.01,
 		name = "Liquid Affectable",
+		steamOutput = null, // NEW: gas produced when drying
 	) {
 		super(graity, surroundingFormat, density, name);
 		this.wetGrain = wetGrain;
@@ -647,106 +649,99 @@ class LiquidAffectable extends Grain {
 		this.chanceFroliquidAffectableToAffect =
 			chanceFroliquidAffectableToAffect;
 		this.absorbsLiquid = absorbsLiquid;
-		this.isWet = isWet; // Whether this grain is wet
-		this.chanceToDry = chanceToDry; // Chance to dry out
+		this.isWet = isWet;
+		this.chanceToDry = chanceToDry;
+		this.steamOutput = steamOutput; // may be null; resolved lazily
+	}
+
+	// Resolve the steam grain lazily so we don't depend on normal_waterVapor
+	// being defined at class-declaration time
+	getSteamGrainInt() {
+		const steam = this.steamOutput || (typeof normal_waterVapor !== "undefined" ? normal_waterVapor : null);
+		return steam ? steam.getGrainInt() : 0;
 	}
 
 	applyPhisics(surrounding) {
 		var result = super.applyPhisics(surrounding);
 		if (arraysEqual(result, surrounding)) {
-			var touchsLiquid = false;
 			for (var x = 0; x < 3; x++) {
 				for (var y = 0; y < 3; y++) {
-					
 					var side = result[x][y];
+
+					// ---------- Neighbor is a grain ----------
 					if (side != 0 && side != unexistingGrain) {
 						var grain_type = grains[side - 1].type;
+
+						// Liquid → get wet
 						if (grain_type instanceof Liquid && !(grain_type instanceof Lava) && !(grain_type instanceof MoltenIron)) {
 							var rnd = getRandom(0.0, 100.0);
-							if (
-								rnd < this.chanceToAffect &&
-								this.wetGrain
-							) {
-								
-								//this returns zero
-								// check if wet grain is array or not
+							if (rnd < this.chanceToAffect && this.wetGrain) {
 								if (Array.isArray(this.wetGrain)) {
-									result[1][1] =
-										this.wetGrain[
-											getRandomInt(
-												0,
-												this.wetGrain.length,
-											)
-										].getGrainInt();
+									result[1][1] = this.wetGrain[getRandomInt(0, this.wetGrain.length)].getGrainInt();
 								} else {
-									result[1][1] =
-										this.wetGrain.getGrainInt();
+									result[1][1] = this.wetGrain.getGrainInt();
 								}
-
 								if (this.absorbsLiquid) {
 									result[x][y] = 0; // Absorb the liquid
 								}
 							}
-							touchsLiquid = true;
-						} else if (grain_type instanceof LiquidAffectable) {
+						}
+						// Another LiquidAffectable → possible dry-out
+						else if (grain_type instanceof LiquidAffectable) {
 							if (grain_type.isWet) {
 								var rnd = getRandom(0.0, 100.0);
-								if (
-									rnd <
-										this
-											.chanceFroliquidAffectableToAffect &&
-									this.dryGrain
-								) {
+								if (rnd < this.chanceFroliquidAffectableToAffect && this.dryGrain) {
 									if (Array.isArray(this.dryGrain)) {
-										result[1][1] =
-											this.dryGrain[
-												getRandomInt(
-													0,
-													this.dryGrain.length,
-												)
-											].getGrainInt();
+										result[1][1] = this.dryGrain[getRandomInt(0, this.dryGrain.length)].getGrainInt();
 									} else {
-										result[1][1] =
-											this.dryGrain.getGrainInt();
+										result[1][1] = this.dryGrain.getGrainInt();
 									}
 								}
 							}
-						} else if (grain_type instanceof Fire) {
-							// If the grain is fire, it can turn this grain wet
-							if (this.isWet && this.dryGrain) {
-								if (Array.isArray(this.dryGrain)) {
-									result[1][1] =
-										this.dryGrain[
-											getRandomInt(
-												0,
-												this.dryGrain.length,
-											)
-										].getGrainInt();
-								} else {
-									result[1][1] =
-										this.dryGrain.getGrainInt();
-								}
-							}
 						}
-					} else if (this.isWet && side == 0 && this.dryGrain) {
-						// If this grain is wet and absorbs liquid, it can dry out
-						var rnd = getRandom(0.0, 100.0);
-						if (rnd < this.chanceToDry && this.dryGrain) {
-							if (Array.isArray(this.dryGrain)) {
-								result[1][1] =
-									this.dryGrain[
-										getRandomInt(
-											0,
-											this.dryGrain.length,
-										)
-									].getGrainInt();
-							} else {
-								result[1][1] = this.dryGrain.getGrainInt();
+						// Touching fire → fire becomes vapor, this becomes dry
+						else if (grain_type instanceof Fire) {
+							if (this.isWet && this.dryGrain) {
+								var steamInt = this.getSteamGrainInt();
+								result[x][y] = steamInt ? steamInt : 0; // fire cell → water vapor
+								if (Array.isArray(this.dryGrain)) {
+									result[1][1] = this.dryGrain[getRandomInt(0, this.dryGrain.length)].getGrainInt();
+								} else {
+									result[1][1] = this.dryGrain.getGrainInt();
+								}
+								return result;
 							}
 						}
 					}
+					// ---------- Neighbor is empty: self-drying ----------
+					else if (this.isWet && side == 0 && this.dryGrain) {
+						var rnd = getRandom(0.0, 100.0);
+						if (rnd < this.chanceToDry) {
+							// Find empty cells around (excluding center)
+							var emptySpots = [];
+							for (var i = 0; i < 3; i++) {
+								for (var j = 0; j < 3; j++) {
+									if (!(i === 1 && j === 1) && result[i][j] === 0) {
+										emptySpots.push({ x: i, y: j });
+									}
+								}
+							}
+							// Only dry if there's room to release vapor
+							var steamInt = this.getSteamGrainInt();
+							if (emptySpots.length > 0 && steamInt) {
+								var spot = emptySpots[getRandomInt(0, emptySpots.length)];
+								result[spot.x][spot.y] = steamInt; // release vapor
+								if (Array.isArray(this.dryGrain)) {
+									result[1][1] = this.dryGrain[getRandomInt(0, this.dryGrain.length)].getGrainInt();
+								} else {
+									result[1][1] = this.dryGrain.getGrainInt();
+								}
+								return result;
+							}
+							// No empty cell → do NOT dry this tick (stay wet)
+						}
+					}
 				}
-				
 			}
 		}
 		return result;
