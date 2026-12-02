@@ -643,7 +643,7 @@ class LiquidAffectable extends Grain {
 		chanceFroliquidAffectableToAffect = 0.01,
 		absorbsLiquid = false,
 		isWet = false,
-		chanceToDry = 0.01,
+		chanceToDry = 0.002,
 		name = "Liquid Affectable",
 		steamOutput = null, // NEW: gas produced when drying
 	) {
